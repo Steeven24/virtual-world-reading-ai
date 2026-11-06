@@ -165,7 +165,22 @@ func _on_option_pressed(letter: String) -> void:
 	_answered = true
 
 	# Validar respuesta
-	var result: Dictionary = GameSession.submit_answer(letter)
+	for option in options_container.get_children():
+		if option is Button:
+			option.disabled = true
+	var result: Dictionary = await GameSession.submit_answer(letter)
+	if not is_inside_tree():
+		return
+	if result.has("error"):
+		_answered = false
+		feedback_panel.visible = true
+		result_label.text = "No se pudo confirmar la respuesta"
+		justification_label.bbcode_enabled = false
+		justification_label.text = str(result["error"])
+		for option in options_container.get_children():
+			if option is Button:
+				option.disabled = false
+		return
 	_was_correct = result.get("correct", false)
 	Sonido.efecto("acierto" if _was_correct else "error")
 	var justification: String = str(result.get("justification", ""))

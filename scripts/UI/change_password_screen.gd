@@ -5,6 +5,7 @@ extends CanvasLayer
 # ─── Nodos de UI ─────────────────────────────────────────────────────────────
 
 @onready var new_password_input: LineEdit = %NewPasswordInput
+@onready var current_password_input: LineEdit = %CurrentPasswordInput
 @onready var confirm_password_input: LineEdit = %ConfirmPasswordInput
 @onready var submit_button: Button = %SubmitButton
 @onready var error_label: Label = %ErrorLabel
@@ -85,7 +86,11 @@ func _on_submit_pressed() -> void:
 		return
 		
 	_show_loading("Guardando nueva contraseña...")
-	AuthManager.change_password(new_pwd)
+	if current_password_input.text.is_empty():
+		_hide_loading()
+		_show_error("Escribe tu contraseña actual o temporal")
+		return
+	AuthManager.change_password(new_pwd, current_password_input.text)
 
 
 func _on_password_changed() -> void:

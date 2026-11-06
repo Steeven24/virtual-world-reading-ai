@@ -92,7 +92,7 @@ const CACHE_TTL_SECONDS: int = 3600
 const MAX_CACHED_READINGS: int = 100
 
 ## Ruta del archivo de caché de lecturas.
-const CACHE_FILE_PATH: String = "user://cache/readings_cache.json"
+const CACHE_FILE_PATH: String = "user://cache/readings_cache_v2.json"
 
 ## Ruta del archivo de lecturas vistas (no-repetición local).
 const SEEN_FILE_PATH: String = "user://cache/seen_readings.json"

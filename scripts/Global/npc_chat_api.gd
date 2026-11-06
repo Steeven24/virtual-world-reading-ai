@@ -58,9 +58,6 @@ var active_npc_type: String = "robot"
 ## Prefijo del identificador de alumno enviado a LecturaIA.
 const ID_PREFIX: String = "vw-"
 
-## Archivo donde se persiste el identificador de invitado (sin login).
-const GUEST_ID_FILE: String = "user://npc_guest_id.cfg"
-
 ## Claves bajo las que el backend puede devolver el texto de la respuesta,
 ## en orden de preferencia. LecturaIA hoy las manda todas duplicadas, pero no
 ## damos por hecho que eso siga siendo así.
@@ -82,8 +79,7 @@ var _pending_history_reading_id: int = -1
 
 func _ready() -> void:
 	# El identificador sale del usuario autenticado, no de un UUID aleatorio.
-	# AuthManager es un autoload anterior a este, así que su sesión restaurada
-	# desde disco ya está disponible aquí.
+	# La identidad se establece al iniciar sesión y solo vive en memoria.
 	_refresh_student_identifier()
 	AuthManager.login_success.connect(_on_login_success)
 	AuthManager.logged_out.connect(_on_logged_out)
@@ -128,6 +124,9 @@ func begin_scenario(reading_id: int) -> bool:
 ## Si reading_id <= 0 se usa la lectura activa de GameSession.
 ## El resultado llega por history_loaded / history_load_failed.
 func fetch_history(reading_id: int = -1) -> void:
+	if not AuthManager.is_authenticated:
+		history_load_failed.emit("Inicia sesión para consultar el historial.")
+		return
 	if reading_id <= 0:
 		reading_id = _get_reading_id()
 
@@ -146,7 +145,8 @@ func fetch_history(reading_id: int = -1) -> void:
 	]
 
 	_is_loading_history = true
-	var err := _history_http.request(url, PackedStringArray(), HTTPClient.METHOD_GET)
+	var headers := PackedStringArray(["Authorization: Bearer %s" % AuthManager.auth_token])
+	var err := _history_http.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		_is_loading_history = false
 		_pending_history_reading_id = -1
@@ -158,6 +158,9 @@ func fetch_history(reading_id: int = -1) -> void:
 ## Envía un mensaje al tutor NPC. Los datos de lectura se obtienen de GameSession.
 ## Si no hay lectura activa, emite chat_request_failed.
 func send_message(message: String) -> void:
+	if not AuthManager.is_authenticated:
+		chat_request_failed.emit("Inicia sesión para consultar al tutor.")
+		return
 	if _is_requesting:
 		push_warning("[NpcChatAPI] Ya hay una petición en curso, ignorando.")
 		return
@@ -199,7 +202,7 @@ func send_message(message: String) -> void:
 
 	var json_body := JSON.stringify(body)
 	var url := "%s/npc/chat" % ApiConfig.NPC_CHAT_BASE_URL
-	var headers: PackedStringArray = ["Content-Type: application/json"]
+	var headers: PackedStringArray = ["Content-Type: application/json", "Authorization: Bearer %s" % AuthManager.auth_token]
 
 	_is_requesting = true
 	var err := _http.request(url, headers, HTTPClient.METHOD_POST, json_body)
@@ -250,7 +253,7 @@ func _refresh_student_identifier() -> void:
 	if user_id > 0:
 		student_identifier = "%s%d" % [ID_PREFIX, user_id]
 	else:
-		student_identifier = _get_or_create_guest_identifier()
+		student_identifier = ""
 
 	if student_identifier == previous:
 		return
@@ -259,23 +262,6 @@ func _refresh_student_identifier() -> void:
 	if not previous.is_empty():
 		reset_session()
 	print("[NpcChatAPI] Student ID estable: %s" % student_identifier)
-
-
-## Identificador de respaldo cuando no hay sesión iniciada.
-## Se persiste en disco para que al menos sea estable en este dispositivo,
-## en vez de regenerarse en cada arranque.
-func _get_or_create_guest_identifier() -> String:
-	var cfg := ConfigFile.new()
-	if cfg.load(GUEST_ID_FILE) == OK:
-		var saved: String = cfg.get_value("npc", "guest_id", "")
-		if not saved.is_empty():
-			return saved
-
-	var guest_id := "%sguest-%s" % [ID_PREFIX, _generate_uuid()]
-	cfg.set_value("npc", "guest_id", guest_id)
-	cfg.save(GUEST_ID_FILE)
-	push_warning("[NpcChatAPI] Sin sesión iniciada: usando ID de invitado persistente.")
-	return guest_id
 
 
 func _on_login_success(_user_data: Dictionary) -> void:
@@ -430,23 +416,6 @@ func _add_to_history(role: String, content: String) -> void:
 	# Recortar si excede el máximo
 	while chat_history.size() > MAX_LOCAL_HISTORY:
 		chat_history.remove_at(0)
-
-
-## Genera un UUID v4 simplificado usando los recursos disponibles en GDScript.
-## Ya solo se usa para el identificador de invitado, que sí se persiste a disco.
-func _generate_uuid() -> String:
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	var parts: PackedStringArray = []
-	for i in 5:
-		parts.append("%08x" % rng.randi())
-	return "%s-%s-%s-%s-%s" % [
-		parts[0],
-		parts[1].substr(0, 4),
-		parts[2].substr(0, 4),
-		parts[3].substr(0, 4),
-		parts[4] + parts[1].substr(4, 4),
-	]
 
 
 ## Traduce códigos de resultado HTTP a mensajes legibles.

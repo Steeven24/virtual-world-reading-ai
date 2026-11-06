@@ -33,6 +33,7 @@ signal password_changed
 
 ## Emitida si falla el cambio de contraseña.
 signal password_change_failed(error: String)
+signal session_saved(session_data: Dictionary)
 
 ## Emitida cuando el administrador invalida o cambia la sesión/slot del jugador.
 signal session_invalidated
@@ -189,6 +190,15 @@ func save_note(reading_id: int, note_content: String, session_id: int = -1, note
 
 ## Cierra la sesión actual.
 func logout() -> void:
+	if not auth_token.is_empty():
+		var revoke := HTTPRequest.new()
+		add_child(revoke)
+		revoke.timeout = ApiConfig.TIMEOUT_SECONDS
+		revoke.request_completed.connect(func(_r, _c, _h, _b): revoke.queue_free())
+		var error := revoke.request("%s/auth/logout" % ApiConfig.BASE_URL,
+			PackedStringArray(["Authorization: Bearer %s" % auth_token]), HTTPClient.METHOD_POST)
+		if error != OK:
+			revoke.queue_free()
 	auth_token = ""
 	current_user = {}
 	current_slot_id = 0
@@ -206,11 +216,11 @@ func logout() -> void:
 
 
 ## Permite al usuario cambiar su contraseña (ej: tras un restablecimiento).
-func change_password(new_password: String) -> void:
+func change_password(new_password: String, current_password: String) -> void:
 	if not is_authenticated:
 		password_change_failed.emit("No hay sesión activa")
 		return
-	var body := JSON.stringify({"new_password": new_password})
+	var body := JSON.stringify({"new_password": new_password, "current_password": current_password})
 	_enqueue_request(
 		"%s/auth/change-password" % ApiConfig.BASE_URL,
 		"change_password",
@@ -407,6 +417,7 @@ func _dispatch_response(req: Dictionary, data) -> void:
 				progress_load_failed.emit("Datos de progreso inválidos")
 		
 		"save_session":
+			session_saved.emit(data)
 			print("[AuthManager] Sesión guardada en la API")
 		
 		"save_achievement":
@@ -419,6 +430,10 @@ func _dispatch_response(req: Dictionary, data) -> void:
 			print("[AuthManager] Personaje actualizado en la API")
 
 		"change_password":
+			auth_token = str(data.get("access_token", ""))
+			ApiConfig.AUTH_TOKEN = auth_token
+			current_user = data.get("user", {})
+			current_session_version = int(current_user.get("session_version", 1))
 			current_user["must_change_password"] = false
 			_save_session_to_disk()
 			password_changed.emit()
@@ -453,40 +468,12 @@ func _handle_error(req: Dictionary, error: String) -> void:
 # ─── Persistencia local de sesión ───────────────────────────────────────────
 
 func _save_session_to_disk() -> void:
-	var cfg := ConfigFile.new()
-	cfg.set_value("auth", "token", auth_token)
-	cfg.set_value("auth", "user_id", current_user.get("id", 0))
-	cfg.set_value("auth", "email", current_user.get("email", ""))
-	cfg.set_value("auth", "display_name", current_user.get("display_name", ""))
-	cfg.set_value("auth", "character", current_user.get("character", "male"))
-	cfg.set_value("auth", "must_change_password", current_user.get("must_change_password", false))
-	cfg.set_value("auth", "current_slot_id", current_slot_id)
-	cfg.set_value("auth", "current_session_version", current_session_version)
-	cfg.save(_SESSION_FILE)
+	# El bearer permanece en memoria. Retirar credenciales de versiones previas.
+	_clear_saved_session()
 
 
 func _load_saved_session() -> void:
-	var cfg := ConfigFile.new()
-	if cfg.load(_SESSION_FILE) != OK:
-		return
-	
-	var saved_token: String = cfg.get_value("auth", "token", "")
-	if saved_token.is_empty():
-		return
-	
-	auth_token = saved_token
-	current_slot_id = cfg.get_value("auth", "current_slot_id", 0)
-	current_session_version = cfg.get_value("auth", "current_session_version", 1)
-	current_user = {
-		"id": cfg.get_value("auth", "user_id", 0),
-		"email": cfg.get_value("auth", "email", ""),
-		"display_name": cfg.get_value("auth", "display_name", ""),
-		"character": cfg.get_value("auth", "character", "male"),
-		"must_change_password": cfg.get_value("auth", "must_change_password", false),
-	}
-	is_authenticated = true
-	ApiConfig.AUTH_TOKEN = auth_token
-	print("[AuthManager] Sesión restaurada: %s, slot: %d, versión: %d" % [current_user.get("email", ""), current_slot_id, current_session_version])
+	_clear_saved_session()
 
 
 func _clear_saved_session() -> void:

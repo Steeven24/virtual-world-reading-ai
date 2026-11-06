@@ -117,6 +117,9 @@ func load_medal_image(achievement_id: String, image_url: String, callback: Calla
 	_pending_downloads[achievement_id] = [callback]
 	
 	var http_req := HTTPRequest.new()
+	http_req.timeout = ApiConfig.TIMEOUT_SECONDS
+	http_req.body_size_limit = 2 * 1024 * 1024
+	http_req.max_redirects = 0
 	add_child(http_req)
 	var url_hash_to_save := str(image_url.hash())
 	http_req.request_completed.connect(func(result, response_code, headers, body):
@@ -125,7 +128,7 @@ func load_medal_image(achievement_id: String, image_url: String, callback: Calla
 	
 	# Agregar token de autorización si es necesario
 	var headers := PackedStringArray()
-	if not AuthManager.auth_token.is_empty():
+	if full_url.begins_with(ApiConfig.BASE_URL.trim_suffix("/") + "/") and not AuthManager.auth_token.is_empty():
 		headers.append("Authorization: Bearer %s" % AuthManager.auth_token)
 		
 	var err := http_req.request(full_url, headers, HTTPClient.METHOD_GET)

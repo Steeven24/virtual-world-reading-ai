@@ -61,7 +61,7 @@ func list_readings(
 ) -> void:
 	var cache_key := ReadingCache.make_page_key(typology, page, per_page, q)
 	var cached := _cache.get_cached_page(cache_key)
-	if not cached.is_empty():
+	if not cached.is_empty() and not AuthManager.is_authenticated:
 		readings_loaded.emit(cached)
 		return
 
@@ -123,7 +123,7 @@ func get_next_reading_full(typology: String) -> void:
 ## Obtiene una lectura completa por ID con preguntas y respuestas.
 func get_reading_full(reading_id: int) -> void:
 	var cached := _cache.get_cached_full_reading(reading_id)
-	if not cached.is_empty():
+	if not cached.is_empty() and not AuthManager.is_authenticated:
 		full_reading_loaded.emit(cached)
 		return
 	var url := "%s/readings/%d/full" % [ApiConfig.BASE_URL, reading_id]

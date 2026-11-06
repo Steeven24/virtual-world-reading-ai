@@ -519,7 +519,7 @@ func _get_reading_id() -> int:
 
 func _render_welcome():
 	chat_display.clear()
-	var reading_title: String = str(GameSession.current_reading.get("title", "la lectura"))
+	var reading_title: String = str(GameSession.current_reading.get("title", "la lectura")).replace("[", "[lb]")
 	chat_display.append_text(
 		"[color=%s][b]🤖 Tutor:[/b][/color]  ¡Hola! Soy tu tutor virtual. " % HEX_ASSISTANT
 		+ "Resuelvo [b]tus dudas concretas[/b] sobre [b]\"" + reading_title + "\"[/b] y te oriento con el juego si te pierdes.\n"
@@ -539,7 +539,7 @@ func _render_full_history():
 
 func _append_user_message(text: String, scroll: bool = true):
 	chat_display.append_text(
-		"\n[color=%s][b]Tú:[/b][/color]  " % HEX_USER + text + "\n"
+		"\n[color=%s][b]Tú:[/b][/color]  " % HEX_USER + text.replace("[", "[lb]") + "\n"
 	)
 	if scroll:
 		_scroll_to_bottom()
@@ -547,7 +547,7 @@ func _append_user_message(text: String, scroll: bool = true):
 
 func _append_assistant_message(text: String, scroll: bool = true):
 	chat_display.append_text(
-		"\n[color=%s][b]🤖 Tutor:[/b][/color]  " % HEX_ASSISTANT + text + "\n"
+		"\n[color=%s][b]🤖 Tutor:[/b][/color]  " % HEX_ASSISTANT + text.replace("[", "[lb]") + "\n"
 	)
 	if scroll:
 		_scroll_to_bottom()

@@ -414,6 +414,14 @@ func submit_answer(letter: String) -> Dictionary:
 				"penalty": 0,
 			}
 
+	# La API confirma la primera elección antes de revelar la solución.
+	if AuthManager.is_authenticated:
+		var correction: Dictionary = await _confirm_answer(int(question.get("id", 0)), letter)
+		if correction.has("error"):
+			return correction
+		correct_letter = str(correction.get("correct_answer", ""))
+		is_correct = bool(correction.get("correct", false))
+		justification = str(correction.get("justification", ""))
 	# Registrar resultado
 	results.append({
 		"level": current_level,
@@ -449,6 +457,38 @@ func submit_answer(letter: String) -> Dictionary:
 		"points_earned": points_earned,
 		"penalty": penalty,
 	}
+
+
+func _confirm_answer(question_id: int, letter: String) -> Dictionary:
+	var http := HTTPRequest.new()
+	add_child(http)
+	http.timeout = ApiConfig.TIMEOUT_SECONDS
+	http.body_size_limit = 32768
+	var token := AuthManager.auth_token
+	var payload := {
+		"reading_id": int(current_reading.get("id", 0)),
+		"question_id": question_id,
+		"selected_answer": letter.to_upper(),
+		"attempt_id": current_reading.get("attempt_id", null),
+	}
+	var error := http.request("%s/progress/answers" % ApiConfig.BASE_URL,
+		PackedStringArray(["Content-Type: application/json", "Authorization: Bearer %s" % token]),
+		HTTPClient.METHOD_POST, JSON.stringify(payload))
+	if error != OK:
+		http.queue_free()
+		return {"error": "No se pudo enviar la respuesta. Inténtalo otra vez."}
+	var response: Array = await http.request_completed
+	http.queue_free()
+	if token != AuthManager.auth_token:
+		return {"error": "La sesión cambió. Vuelve a iniciar sesión."}
+	if response[0] != HTTPRequest.RESULT_SUCCESS:
+		return {"error": "No se pudo confirmar la respuesta. Reintenta la misma opción."}
+	var data = JSON.parse_string(response[3].get_string_from_utf8())
+	if not data is Dictionary:
+		return {"error": "Respuesta inesperada del servidor"}
+	if response[1] != 200:
+		return {"error": str(data.get("detail", "No se pudo confirmar la respuesta"))}
+	return data
 
 
 ## Avanza a la siguiente pregunta o nivel.
@@ -841,6 +881,7 @@ func build_session_payload(tool_bonus: int, is_perfect: bool) -> Dictionary:
 
 	return {
 		"reading_id": current_reading.get("id", 0),
+		"attempt_id": current_reading.get("attempt_id", null),
 		"typology": current_typology,
 		"session_score": _current_session_score,
 		"reading_time_seconds": reading_time,
