@@ -184,6 +184,10 @@ var score_data: Dictionary = {
 ## Puntaje acumulado solo en la sesión actual (para comparar con best).
 var _current_session_score: int = 0
 
+## La última lectura terminada superó la marca que ya tenía su tipología
+## (logro «En mejora»). Se calcula en _on_session_complete, antes de registrarla.
+var _supero_marca_previa: bool = false
+
 ## Lo que cambió en la progresión al terminar la última lectura:
 ## {"aprobada_ahora": bool, "desbloqueada": String}. Vacío hasta que termina
 ## una lectura. Lo usa la pantalla de resultados.
@@ -781,6 +785,13 @@ func _on_session_complete() -> void:
 	if is_perfect:
 		score_data["perfect_sessions"] += 1
 
+	# «En mejora» se mide contra la marca de ANTES de registrar esta sesión y
+	# solo si ya había otra sesión de la misma tipología, como en el servidor
+	# (achievements.py) y en la tesis. Después de registrar, el mejor puntaje ya
+	# es el de esta sesión y la primera lectura de cada tipología lo «superaba».
+	_supero_marca_previa = ProgressionManager.intentos_usados(current_typology) > 0 \
+		and _current_session_score > ProgressionManager.get_best_score(current_typology)
+
 	# Registrar con el sistema de progresión (solo guarda si es mejor)
 	resultado_progresion = ProgressionManager.register_session_result(current_typology, _current_session_score)
 
@@ -825,8 +836,8 @@ func _check_achievements() -> void:
 	if aciertos.get("Critico", 0) >= LOGRO_ESTRELLA_ACIERTOS and "star_critico" not in unlocked:
 		_unlock("star_critico", "Estrella crítica")
 
-	# En mejora: mejorar un puntaje previo
-	if is_new_record() and score_data["sessions_completed"] >= 2 and "improvement" not in unlocked:
+	# En mejora: superar el mejor puntaje previo de la misma tipología
+	if _supero_marca_previa and "improvement" not in unlocked:
 		_unlock("improvement", "En mejora")
 
 	# Centurión: 100 pts totales

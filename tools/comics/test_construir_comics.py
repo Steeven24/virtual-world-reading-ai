@@ -123,7 +123,9 @@ def test_aplica_el_transform_de_los_grupos(tmp_path):
     assert globos[0]["ancho"] == pytest.approx(2 * 10 * 20 * 0.55 / 1000)
 
 
-def test_flowroot_usa_la_region_y_su_transform(tmp_path):
+def test_flowroot_ocupa_las_lineas_de_arriba_de_la_region(tmp_path):
+    # La región (300x100) es mayor que el texto: Inkscape lo coloca arriba, una
+    # línea por párrafo (2 x 25 de alto con letra de 20) y alineado a la izquierda.
     globos = _globos_de(tmp_path, """<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/2000/svg" width="1000" height="1400">
       <g><flowRoot transform="translate(100,200)">
         <flowRegion><rect x="50" y="20" width="300" height="100"/></flowRegion>
@@ -134,8 +136,25 @@ def test_flowroot_usa_la_region_y_su_transform(tmp_path):
     assert globos[0]["texto"] == "¡Pimienta,\nla poción!"
     assert globos[0]["x"] == pytest.approx(0.15)
     assert globos[0]["y"] == pytest.approx(220 / 1400, abs=1e-4)
-    assert globos[0]["ancho"] == pytest.approx(0.3)
-    assert globos[0]["alto"] == pytest.approx(100 / 1400, abs=1e-4)
+    assert globos[0]["ancho"] == pytest.approx(10 * 20 * 0.45 / 1000)
+    assert globos[0]["alto"] == pytest.approx(2 * 25 / 1400, abs=1e-4)
+
+
+def test_flowroot_centrado_reparte_las_palabras_en_el_ancho_de_la_region(tmp_path):
+    # 48 px con interlineado 1.25 (en el párrafo; el 0.01% del flowRoot no cuenta):
+    # «uno dos tres» no cabe en 160 de ancho (12 x 21,6) y baja a dos líneas.
+    globos = _globos_de(tmp_path, """<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1400">
+      <flowRoot style="line-height:0.01%;text-align:center">
+        <flowRegion><rect x="100" y="100" width="160" height="600"/></flowRegion>
+        <flowPara style="font-size:48px;line-height:1.25">uno dos tres</flowPara>
+      </flowRoot>
+    </svg>""")
+    caracter = 48 * 0.45
+    ancho = 7 * caracter  # «uno dos», la línea más larga
+    assert globos[0]["x"] == pytest.approx((100 + (160 - ancho) / 2) / 1000, abs=1e-4)
+    assert globos[0]["y"] == pytest.approx(100 / 1400, abs=1e-4)
+    assert globos[0]["ancho"] == pytest.approx(ancho / 1000, abs=1e-4)
+    assert globos[0]["alto"] == pytest.approx(2 * 60 / 1400, abs=1e-4)
 
 
 def test_ignora_capas_ocultas_y_flowroot_vacio(tmp_path):

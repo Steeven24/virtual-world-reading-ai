@@ -48,6 +48,10 @@ ATRIBUCION = {
 # Si el SVG no indica tamaño de letra, se supone este (unidades del lienzo).
 TAMANO_LETRA_POR_DEFECTO = 20.0
 ANCHO_CARACTER = 0.55  # ancho medio de un carácter, en múltiplos del tamaño de letra
+# En los textos con flujo el ancho decide en cuántas líneas se reparte el texto, y
+# con 0,55 salían líneas de más. Lavi, la letra de Pepper&Carrot, es estrecha:
+# medido sobre las páginas publicadas, 0,42-0,45 del tamaño por carácter.
+ANCHO_CARACTER_FLUJO = 0.45
 INTERLINEADO = 1.25
 
 
@@ -152,7 +156,8 @@ def _anclaje(*elementos) -> str:
 
 def _caja_de_texto(texto):
     """Caja local (x0, y0, x1, y1) y líneas de un <text>; None si no tiene texto."""
-    lineas = []  # (cadena, x, y, anclaje)
+    lineas = []  # (cadena, x, y, anclaje, tamaño de letra)
+    tamano_texto = _tamano_letra(texto)
     hijos = [h for h in texto if _sin_espacio_de_nombres(h.tag) == "tspan"]
     for hijo in hijos:
         cadena = "".join(hijo.itertext()).strip()
@@ -162,48 +167,112 @@ def _caja_de_texto(texto):
                 _numero(hijo.get("x"), _numero(texto.get("x"), 0)),
                 _numero(hijo.get("y"), _numero(texto.get("y"), 0)),
                 _anclaje(hijo, texto),
+                # Un tspan puede llevar su propio tamaño (los SVG de Inkscape lo ponen ahí).
+                _numero(_propiedad("font-size", hijo), tamano_texto),
             ))
     if not hijos:
         cadena = "".join(texto.itertext()).strip()
         if cadena:
             lineas.append((cadena, _numero(texto.get("x"), 0),
-                           _numero(texto.get("y"), 0), _anclaje(texto)))
+                           _numero(texto.get("y"), 0), _anclaje(texto), tamano_texto))
     if not lineas:
         return None
-    tamano = _tamano_letra(texto)
-    izquierdas, derechas = [], []
-    for cadena, x, _, anclaje in lineas:
+    izquierdas, derechas, arribas, abajos = [], [], [], []
+    for cadena, x, y, anclaje, tamano in lineas:
         ancho = len(cadena) * tamano * ANCHO_CARACTER
         # x es el anclaje: el borde izquierdo depende de text-anchor.
         izquierda = x - ancho / 2 if anclaje == "middle" else x - ancho if anclaje == "end" else x
         izquierdas.append(izquierda)
         derechas.append(izquierda + ancho)
-    ys = [y for _, _, y, _ in lineas]
-    y0 = min(ys) - tamano  # la y del SVG es la línea base
-    caja = (min(izquierdas), y0, max(derechas), y0 + (max(ys) - min(ys)) + tamano * INTERLINEADO)
-    return caja, [c for c, _, _, _ in lineas]
+        arribas.append(y - tamano)  # la y del SVG es la línea base
+        abajos.append(y - tamano + tamano * INTERLINEADO)
+    caja = (min(izquierdas), min(arribas), max(derechas), max(abajos))
+    return caja, [linea[0] for linea in lineas]
+
+
+def _propiedad(propiedad: str, *elementos):
+    """Valor de una propiedad CSS (en style o como atributo); el primer elemento que la fije gana."""
+    for e in elementos:
+        coincidencia = re.search(rf"(?:^|;)\s*{propiedad}\s*:\s*([^;]+)", e.get("style", ""))
+        valor = coincidencia.group(1).strip() if coincidencia else e.get(propiedad)
+        if valor:
+            return valor
+    return None
+
+
+def _alto_de_linea(valor, tamano: float) -> float:
+    """Alto de línea en unidades del lienzo a partir de line-height (número, % o px)."""
+    if valor:
+        coincidencia = re.match(r"\s*(\d+(?:\.\d+)?)\s*(%|px)?", valor)
+        if coincidencia:
+            numero, unidad = float(coincidencia.group(1)), coincidencia.group(2)
+            if unidad == "px":
+                return numero
+            factor = numero / 100 if unidad == "%" else numero
+            # Inkscape escribe line-height:0.01% en el flowRoot y el de verdad en cada
+            # párrafo: un factor tan pequeño no es un interlineado real.
+            if factor >= 0.5:
+                return tamano * factor
+    return tamano * INTERLINEADO
 
 
 def _caja_de_flujo(flujo):
-    """Caja local de un <flowRoot> (la unión de sus rectángulos de región) y sus párrafos.
+    """Caja local del texto de un <flowRoot> y sus párrafos.
 
-    Inkscape 0.91 guarda los textos con flujo: la región da el tamaño real del
-    globo y cada <flowPara> es una línea.
+    Inkscape 0.91 guarda los textos con flujo: el texto se reparte en líneas
+    dentro de la región (un rectángulo que suele ser mucho mayor que el texto)
+    empezando por ARRIBA, y cada <flowPara> empieza una línea. La caja no es la
+    región entera: es la de las líneas que ocupa el texto, alineadas con su
+    text-align. Si fuera la región, el juego centraría el texto en ella y lo
+    pintaría muy por debajo del globo.
     """
     rectangulos = []
     for rect in flujo.iter():
         if _sin_espacio_de_nombres(rect.tag) == "rect":
             x, y = _numero(rect.get("x"), 0), _numero(rect.get("y"), 0)
             rectangulos.append((x, y, x + _numero(rect.get("width"), 0), y + _numero(rect.get("height"), 0)))
-    parrafos = [
-        "".join(p.itertext()).strip()
-        for p in flujo.iter() if _sin_espacio_de_nombres(p.tag) == "flowPara"
-    ]
-    parrafos = [p for p in parrafos if p]
+    elementos_parrafo = [p for p in flujo.iter() if _sin_espacio_de_nombres(p.tag) == "flowPara"]
+    parrafos = [t for t in ("".join(p.itertext()).strip() for p in elementos_parrafo) if t]
     if not rectangulos or not parrafos:
         return None
-    caja = (min(r[0] for r in rectangulos), min(r[1] for r in rectangulos),
-            max(r[2] for r in rectangulos), max(r[3] for r in rectangulos))
+    rx0, ry0, rx1, _ = rectangulos[0]
+    ancho_region = rx1 - rx0
+    lineas = []  # (ancho, alto, alineación)
+    for p in elementos_parrafo:
+        tamano = _numero(_propiedad("font-size", p, flujo), TAMANO_LETRA_POR_DEFECTO)
+        alto = _alto_de_linea(_propiedad("line-height", p, flujo), tamano)
+        espaciado = _numero(_propiedad("letter-spacing", p, flujo), 0)
+        caracter = tamano * ANCHO_CARACTER_FLUJO + espaciado
+        alineacion = _propiedad("text-align", p, flujo) or "start"
+        palabras, actual = "".join(p.itertext()).split(), ""
+        if not palabras:
+            lineas.append((0.0, alto, alineacion))  # párrafo vacío: deja una línea en blanco
+            continue
+        for palabra in palabras:
+            prueba = f"{actual} {palabra}".strip()
+            if actual and len(prueba) * caracter > ancho_region:
+                lineas.append((len(actual) * caracter, alto, alineacion))
+                actual = palabra
+            else:
+                actual = prueba
+        lineas.append((len(actual) * caracter, alto, alineacion))
+    # Las líneas en blanco del final no ocupan nada visible.
+    while lineas and lineas[-1][0] == 0:
+        lineas.pop()
+    izquierdas, derechas = [], []
+    for ancho, _, alineacion in lineas:
+        ancho = min(ancho, ancho_region)
+        if ancho == 0:
+            continue
+        if alineacion == "center":
+            izquierda = rx0 + (ancho_region - ancho) / 2
+        elif alineacion in ("end", "right"):
+            izquierda = rx1 - ancho
+        else:
+            izquierda = rx0
+        izquierdas.append(izquierda)
+        derechas.append(izquierda + ancho)
+    caja = (min(izquierdas), ry0, max(derechas), ry0 + sum(alto for _, alto, _ in lineas))
     return caja, parrafos
 
 

@@ -91,7 +91,47 @@ ilustración (más de 1 %), el script se detiene.
 - Las coordenadas de cada bocadillo (`x`, `y`, `ancho`, `alto`) son
   **relativas (0-1)** a la página, no píxeles. El tamaño de la caja es una
   estimación a partir del tamaño de letra, porque el SVG solo da el anclaje
-  del texto.
+  del texto. Esa estimación no basta para el juego: hay que pasar después
+  `recolocar_bocadillos.py` (siguiente apartado).
+
+## Recolocar los bocadillos donde está el texto publicado
+
+La estimación del SVG cae a menudo fuera del globo (las regiones de flujo de
+Inkscape son mayores que el texto, y el texto empieza arriba), y el juego
+pintaba diálogos desplazados o desbordados. `recolocar_bocadillos.py` mide la
+posición real comparando cada página del juego (sin texto) con la página
+publicada en español (con texto): la diferencia es el texto.
+
+Hacen falta, por episodio, el SVG y el render publicado de cada página:
+
+```
+<svg>/epNN/ENNPxx.svg          https://www.peppercarrot.com/0_sources/<episodio>/lang/es/ENNPxx.svg
+<render>/epNN/es_Pepper-and-Carrot_by-David-Revoy_ENNPxx.jpg
+                               https://www.peppercarrot.com/0_sources/<episodio>/low-res/es_Pepper-and-Carrot_by-David-Revoy_ENNPxx.jpg
+```
+
+```
+pip install opencv-python numpy pillow resvg-py
+python tools/comics/recolocar_bocadillos.py --svg "D:/comics/svg" --render "D:/comics/render_es"
+```
+
+Sobrescribe `assets/Comics/catalogo.json` (o escribe en `--salida`). Cada
+bocadillo queda con:
+
+- `x`, `y`, `ancho`, `alto`: la caja del texto real, con 3 px de margen.
+- `globo`: si el texto está dentro de un globo. Si no (onomatopeyas, rótulos,
+  créditos), el juego lo pinta con contorno blanco.
+- `alternativas`: cajas mayores, en orden de preferencia. Dentro de un globo
+  parten de la del texto y crecen sin salir del globo ni pisar otros textos;
+  fuera de un globo, una caja algo mayor alrededor. El lector usa la primera
+  en la que cabe el texto con la letra y el tamaño elegidos; si no cabe en
+  ninguna, el texto va al panel de lectura.
+
+Los textos que el SVG parte en trozos (onomatopeyas letra a letra, una palabra
+en otro estilo en mitad de la frase) se unen según la tabla `UNIONES` del
+script. Los bocadillos cuyo texto no se distingue en la página publicada (letra
+diminuta o tapada) conservan la estimación del SVG, y el script lo avisa.
+Repetirlo sobre su propia salida da el mismo catálogo.
 
 ## Por qué los originales no entran en el repositorio
 

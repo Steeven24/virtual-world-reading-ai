@@ -3,10 +3,15 @@
 ## bocadillo es un Label real colocado con las coordenadas relativas del catálogo,
 ## así que el texto usa la fuente y el tamaño que eligió el alumno (Tipografia).
 ##
-## Si el texto de un bocadillo no cabe en su globo con la fuente actual, ese
-## bocadillo concreto no se pinta recortado: pasa al panel de lectura de debajo,
-## y en la página queda un marco que señala dónde estaba. «No cabe» se MIDE con
-## la misma fuente y el mismo tamaño que tendría el Label (ver cabe).
+## Cada bocadillo trae la caja del texto original (medida sobre la página
+## publicada) y, opcionalmente, «alternativas»: cajas más grandes que no salen
+## del globo ni pisan otros textos. Se usa la primera en la que quepa el texto.
+## Si no cabe en ninguna con la fuente actual, ese bocadillo concreto no se
+## pinta recortado: pasa al panel de lectura de debajo, y en la página queda un
+## marco que señala dónde estaba. «No cabe» se MIDE con la misma fuente y el
+## mismo tamaño que tendría el Label (ver cabe). Un texto que no va en un globo
+## («globo»: false, las onomatopeyas y rótulos sobre la ilustración) lleva un
+## contorno blanco para leerse sobre cualquier fondo.
 ##
 ## No se libera solo: emite salir y quien lo instancia lo libera.
 extends CanvasLayer
@@ -27,6 +32,8 @@ const PASO_DESPLAZAR := 90.0
 ## Margen interior del globo que se respeta al medir y al pintar el texto.
 const MARGEN_GLOBO := 3.0
 const COLOR_MARCO := Color(1.0, 0.75, 0.2, 0.9)
+## Contorno de los textos sueltos sobre la ilustración (no altera lo que mide el Label).
+const CONTORNO_SUELTO := 5
 
 const FUENTE := preload("res://fonts/fuente_juego.tres")
 
@@ -63,6 +70,8 @@ var _arrastrando := false
 ## Un Label por bocadillo que cabe; null en los que van al panel.
 var _etiquetas: Array[Label] = []
 var _en_panel: Array[int] = []
+## Caja (en píxeles de la página) en la que se pintó cada bocadillo; vacía si va al panel.
+var _cajas_usadas: Array[Rect2] = []
 
 
 func _ready() -> void:
@@ -215,6 +224,27 @@ func total_bocadillos() -> int:
 	return _bocadillos.size()
 
 
+## Cajas candidatas del bocadillo i en píxeles de la página, en orden de
+## preferencia: la del texto original y después sus alternativas.
+func cajas_bocadillo(i: int) -> Array[Rect2]:
+	var res: Array[Rect2] = []
+	if i < 0 or i >= _bocadillos.size():
+		return res
+	var b: Dictionary = _bocadillos[i]
+	var candidatas: Array = [b]
+	candidatas.append_array(b.get("alternativas", []))
+	for c in candidatas:
+		res.append(Rect2(
+			c["x"] * _pagina_nodo.size.x, c["y"] * _pagina_nodo.size.y,
+			c["ancho"] * _pagina_nodo.size.x, c["alto"] * _pagina_nodo.size.y))
+	return res
+
+
+## Caja en la que se pintó el bocadillo i (Rect2 vacío si va al panel).
+func caja_usada(i: int) -> Rect2:
+	return _cajas_usadas[i] if i >= 0 and i < _cajas_usadas.size() else Rect2()
+
+
 func panel_visible() -> bool:
 	return _panel.visible
 
@@ -233,10 +263,14 @@ func etiquetas_panel() -> Array[Label]:
 ## el Label (diseño por la escala de la familia activa) y el mismo ajuste de línea
 ## que usa (AUTOWRAP_WORD_SMART). Una palabra más ancha que la caja no cabe: el
 ## Label la partiría por la mitad, y eso es justo lo que hay que evitar.
+##
+## Margen solo a los lados: la caja ya deja 3 px alrededor del texto original
+## (recolocar_bocadillos.py) y la altura de línea de la fuente trae su propio
+## interlineado; lo que no puede pasar es que el Label sea más alto que la caja,
+## porque entonces crece y el texto centrado se sale del globo.
 func cabe(texto: String, ancho: float, alto: float, tam_diseno: int) -> bool:
 	var util_ancho := ancho - 2.0 * MARGEN_GLOBO
-	var util_alto := alto - 2.0 * MARGEN_GLOBO
-	if util_ancho <= 0.0 or util_alto <= 0.0:
+	if util_ancho <= 0.0 or alto <= 0.0:
 		return false
 	# LIMITACIÓN CONOCIDA: un texto con letras que la fuente no trae (nombres en
 	# cirílico o chino de los créditos) se dibuja con una fuente del sistema de otra
@@ -247,22 +281,39 @@ func cabe(texto: String, ancho: float, alto: float, tam_diseno: int) -> bool:
 		if c != " " and c != "\n" and not FUENTE.has_char(c.unicode_at(0)):
 			return false
 	var tam := Tipografia.tam(tam_diseno)
-	for palabra in texto.split(" ", false):
+	# Las palabras se separan también por los saltos de línea del texto: «toque\nfinal.»
+	# son dos palabras, cada una en su línea, no una más ancha que la caja.
+	for palabra in texto.replace("\n", " ").split(" ", false):
 		if FUENTE.get_string_size(palabra, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x > util_ancho:
 			return false
-	var flags := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
-	# Las líneas se cuentan con un TextParagraph (lo mismo que usa Label por dentro)
-	# y se multiplican por la altura de línea de la fuente COMPLETA, con sus
-	# fuentes de reserva: get_multiline_string_size sale unos píxeles más bajo
-	# que lo que luego ocupa el Label y dejaría pasar textos que se recortan.
-	var parrafo := TextParagraph.new()
-	parrafo.add_string(texto, FUENTE, tam)
-	parrafo.width = util_ancho
-	parrafo.break_flags = flags
-	# Si alguna línea lleva glifos de una fuente de reserva (cirílico, CJK) es más
-	# alta que la normal: manda la altura real del párrafo si es mayor.
-	var alto_texto := maxf(parrafo.get_line_count() * FUENTE.get_height(tam), parrafo.get_size().y)
-	return alto_texto <= util_alto
+	# El alto lo dice un Label igual que el del globo (fuente, tamaño, ajuste de
+	# línea, interlineado del tema), con el ancho útil: su alto mínimo es lo que
+	# ocuparía. Contar líneas con un TextParagraph se quedaba corto unos píxeles
+	# en los textos que llenan su caja (sin el line_spacing del Label).
+	var m := _medidor()
+	m.text = texto
+	m.add_theme_font_size_override("font_size", tam)
+	# Dos veces: el alto mínimo se calcula con el ancho que el Label ya tenía.
+	m.size = Vector2(util_ancho, 1.0)
+	m.size = Vector2(util_ancho, 1.0)
+	return m.get_minimum_size().y <= alto
+
+
+## Label oculto con el que mide cabe(). Vive en el visor, no en la página, porque
+## _maquetar vacía la página cada vez.
+var _medidor_label: Label = null
+
+func _medidor() -> Label:
+	if _medidor_label == null or not is_instance_valid(_medidor_label):
+		_medidor_label = Label.new()
+		_medidor_label.name = "Medidor"
+		_medidor_label.visible = false
+		_medidor_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_medidor_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_medidor_label.add_theme_font_override("font", FUENTE)
+		_medidor_label.set_meta("sin_escala", true)
+		_visor.add_child(_medidor_label)
+	return _medidor_label
 
 
 # ─── Maquetación ────────────────────────────────────────────────────────────
@@ -303,17 +354,24 @@ func _maquetar() -> void:
 
 	_etiquetas.clear()
 	_en_panel.clear()
+	_cajas_usadas.clear()
 	var tam := tam_texto_diseno()
 	for i in _bocadillos.size():
 		var b: Dictionary = _bocadillos[i]
-		var pos := Vector2(b["x"] * _pagina_nodo.size.x, b["y"] * _pagina_nodo.size.y)
-		var caja := Vector2(b["ancho"] * _pagina_nodo.size.x, b["alto"] * _pagina_nodo.size.y)
-		if cabe(b["texto"], caja.x, caja.y, tam):
-			_etiquetas.append(_crear_etiqueta(b["texto"], pos, caja, tam, i))
+		var cajas := cajas_bocadillo(i)
+		var elegida := Rect2()
+		for c in cajas:
+			if cabe(b["texto"], c.size.x, c.size.y, tam):
+				elegida = c
+				break
+		_cajas_usadas.append(elegida)
+		if elegida.has_area():
+			var suelto := not bool(b.get("globo", true))
+			_etiquetas.append(_crear_etiqueta(b["texto"], elegida.position, elegida.size, tam, i, suelto))
 		else:
 			_etiquetas.append(null)
 			_en_panel.append(i)
-			_crear_marco(pos, caja, i)
+			_crear_marco(cajas[0].position, cajas[0].size, i)
 	_llenar_panel(tam)
 	_acotar_desplazamiento()
 	_pagina_nodo.position = _desplazamiento
@@ -323,21 +381,40 @@ func _maquetar() -> void:
 	_boton_texto_mas.disabled = _nivel_texto == TAMANOS_TEXTO.size() - 1
 
 
-func _crear_etiqueta(texto: String, pos: Vector2, caja: Vector2, tam: int, i: int) -> Label:
+func _crear_etiqueta(texto: String, pos: Vector2, caja: Vector2, tam: int, i: int, suelto: bool = false) -> Label:
 	var l := Label.new()
 	l.name = "Bocadillo_%d" % i
 	l.text = texto
-	l.position = pos
-	l.size = caja
+	# El ajuste de línea ANTES que el tamaño: sin él, el ancho mínimo del Label es
+	# la frase entera en una línea, el size se queda en ese mínimo (más ancho que
+	# la caja) y el texto centrado se sale del globo por un lado.
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.clip_text = false
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_font_override("font", FUENTE)
-	l.add_theme_font_size_override("font_size", tam)
+	# Ya con el tamaño escalado y fuera del reescalado diferido de Tipografia: si
+	# naciera al tamaño de diseño, el Label crecería a lo alto un fotograma para
+	# que cupiera ese texto mayor y ya no encogería al reescalarse (el texto,
+	# centrado, bajaría y se saldría del globo). Al cambiar de familia el lector
+	# se vuelve a maquetar entero (_al_cambiar_familia).
+	l.add_theme_font_size_override("font_size", Tipografia.tam(tam))
+	l.set_meta("sin_escala", true)
 	l.add_theme_color_override("font_color", Color.BLACK)
+	if suelto:
+		l.add_theme_color_override("font_outline_color", Color.WHITE)
+		l.add_theme_constant_override("outline_size", CONTORNO_SUELTO)
+	# El tamaño, dos veces. El alto mínimo de un Label con ajuste de línea depende
+	# de su ancho actual y de su fuente, y el size nunca baja de ese mínimo:
+	# - antes de entrar al árbol, para que ya tenga el ancho de la caja (dentro y
+	#   con ancho 0, cada palabra iría en una línea y el mínimo sería enorme);
+	# - y dentro, porque fuera del árbol mide con la fuente por defecto del tema
+	#   (no con sus overrides) y el alto se quedaría en ese mínimo, más alto.
+	l.position = pos
+	l.size = caja
 	_pagina_nodo.add_child(l)
+	l.size = caja
 	return l
 
 

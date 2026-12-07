@@ -87,8 +87,10 @@ func show_dialogue():
 		return
 		
 	var dialog = $AcceptDialog
-	dialog.dialog_text = _build_message()
-	
+	var mensaje := _build_message()
+	dialog.dialog_text = mensaje
+	_registrar_interaccion(mensaje)
+
 	SceneManager.is_ui_open = true
 	
 	# Mostrar diálogo en el centro
@@ -108,6 +110,13 @@ func _build_message() -> String:
 		return INTRO_MESSAGE
 
 	return consejos.pick_random() + "\n\n" + CONSEJO_FOOTER
+
+## Cada consulta al sabio cuenta como una interacción (las métricas del panel
+## docente las suman por tipo de NPC). Se guarda el consejo que se mostró y la
+## lectura abierta, igual que hace el robot con sus respuestas.
+func _registrar_interaccion(mensaje: String) -> void:
+	var reading_id := int(GameSession.current_reading.get("id", -1))
+	AuthManager.save_npc_interaction("sabio", reading_id, "", mensaje)
 
 func _on_dialog_closed():
 	SceneManager.is_ui_open = false

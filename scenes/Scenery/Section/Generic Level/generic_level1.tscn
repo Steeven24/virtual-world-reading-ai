@@ -14,7 +14,7 @@
 [ext_resource type="Texture2D" uid="uid://ccu2j655cljus" path="res://assets/Scenery/Background/Flowerpot/flowerpot4.png" id="12_3wpdv"]
 [ext_resource type="Texture2D" uid="uid://ehhr1f0ud7xb" path="res://assets/Scenery/Background/Flowerpot/flowerpot5.png" id="13_qb2sr"]
 [ext_resource type="Texture2D" uid="uid://bdy4acleokukl" path="res://assets/Animations/Fireplace/fireplace3 spritesheet.png" id="14_3wpdv"]
-[ext_resource type="Texture2D" uid="uid://dnteb6g4ug5je" path="res://assets/Animations/Various animations/Marc2.png" id="14_qb2sr"]
+[ext_resource type="Texture2D" uid="uid://d0ejecnxaoti4" path="res://assets/Animations/Various animations/Marc.png" id="14_wtyk5"]
 [ext_resource type="Texture2D" uid="uid://22bwe81lqpbc" path="res://assets/Scenery/Background/Flowerpot/flowerpot9.png" id="16_wtyk5"]
 [ext_resource type="Texture2D" uid="uid://cjas5wp3w56ha" path="res://assets/Scenery/Background/Flowerpot/flowerpot10.png" id="17_sxt6l"]
 
@@ -25,40 +25,40 @@ size = Vector2(469, 703)
 size = Vector2(224.98145, 108.53314)
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_lyey4"]
-atlas = ExtResource("14_qb2sr")
-region = Rect2(0, 0, 2952, 4797)
+atlas = ExtResource("14_wtyk5")
+region = Rect2(0, 0, 984, 1599)
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_itudq"]
-atlas = ExtResource("14_qb2sr")
-region = Rect2(2952, 0, 2952, 4797)
+atlas = ExtResource("14_wtyk5")
+region = Rect2(984, 0, 984, 1599)
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_ur8tb"]
-atlas = ExtResource("14_qb2sr")
-region = Rect2(5904, 0, 2952, 4797)
+atlas = ExtResource("14_wtyk5")
+region = Rect2(1968, 0, 984, 1599)
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_vk847"]
-atlas = ExtResource("14_qb2sr")
-region = Rect2(8856, 0, 2952, 4797)
+atlas = ExtResource("14_wtyk5")
+region = Rect2(2952, 0, 984, 1599)
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_noloq"]
-atlas = ExtResource("14_qb2sr")
-region = Rect2(11808, 0, 2952, 4797)
+atlas = ExtResource("14_wtyk5")
+region = Rect2(3936, 0, 984, 1599)
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_de0t6"]
-atlas = ExtResource("14_qb2sr")
-region = Rect2(14760, 0, 2952, 4797)
+atlas = ExtResource("14_wtyk5")
+region = Rect2(4920, 0, 984, 1599)
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_1m8lg"]
-atlas = ExtResource("14_qb2sr")
-region = Rect2(17712, 0, 2952, 4797)
+atlas = ExtResource("14_wtyk5")
+region = Rect2(5904, 0, 984, 1599)
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_1eln1"]
-atlas = ExtResource("14_qb2sr")
-region = Rect2(20664, 0, 2952, 4797)
+atlas = ExtResource("14_wtyk5")
+region = Rect2(6888, 0, 984, 1599)
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_t4rcu"]
-atlas = ExtResource("14_qb2sr")
-region = Rect2(23616, 0, 2952, 4797)
+atlas = ExtResource("14_wtyk5")
+region = Rect2(7872, 0, 984, 1599)
 
 [sub_resource type="SpriteFrames" id="SpriteFrames_3wpdv"]
 animations = [{
@@ -258,11 +258,11 @@ region_enabled = true
 region_rect = Rect2(67.14258, 387.17847, 489.5951, 731.25415)
 
 [node name="Windows" type="AnimatedSprite2D" parent="." unique_id=512485226]
-position = Vector2(169.49036, 263.83502)
-scale = Vector2(0.09721568, 0.095972374)
+position = Vector2(167.70752, 263.50974)
+scale = Vector2(0.29208848, 0.28835294)
 sprite_frames = SubResource("SpriteFrames_3wpdv")
 autoplay = "default"
-frame_progress = 0.004424276
+frame_progress = 0.78435
 
 [node name="Fireplace" type="AnimatedSprite2D" parent="." unique_id=1340328686]
 texture_filter = 1

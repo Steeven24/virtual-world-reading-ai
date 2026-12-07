@@ -7,7 +7,9 @@ class_name ApiConfig
 ## URL base de la API REST de lecturas (sin barra final).
 ## Virtual-World corre en el puerto 8001 para coexistir con LecturaIA.
 ## Puede ser sobreescrito via server_config.json o argumentos CLI (--server-url=...)
-static var BASE_URL: String = "http://localhost:8001"
+## 127.0.0.1 y no «localhost»: Godot resuelve localhost a ::1 (IPv6) y Docker
+## publica los puertos solo en 127.0.0.1, así que la conexión no llega.
+static var BASE_URL: String = "http://127.0.0.1:8001"
 
 ## Tiempo máximo de espera por petición HTTP (en segundos).
 const TIMEOUT_SECONDS: float = 10.0
@@ -23,7 +25,7 @@ const BACKOFF_BASE: float = 1.0
 
 ## URL base de la API de LecturaIA (chat del NPC).
 ## Puede ser sobreescrito via server_config.json o argumentos CLI (--npc-url=...)
-static var NPC_CHAT_BASE_URL: String = "http://localhost:8000"
+static var NPC_CHAT_BASE_URL: String = "http://127.0.0.1:8000"
 
 ## Timeout para peticiones de chat IA (más largo porque la inferencia tarda).
 const NPC_CHAT_TIMEOUT: float = 30.0

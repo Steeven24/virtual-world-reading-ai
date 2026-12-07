@@ -82,12 +82,14 @@ func _label_cabe(texto: String, caja: Vector2, tam_real: int) -> bool:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.add_theme_font_override("font", FUENTE)
 	l.add_theme_font_size_override("font_size", tam_real)
-	l.size = Vector2(caja.x - 6.0, caja.y - 6.0)
+	l.size = Vector2(caja.x - 6.0, 1.0)
 	# En el árbol (y liberado antes del siguiente fotograma, así Tipografia no lo
 	# reescala): fuera de él un Label ignora los overrides al calcular la línea.
 	add_child(l)
-	var lineas := l.get_line_count()
-	var alto_linea := l.get_line_height()
+	# Con el ancho útil fijado, su alto mínimo real (líneas e interlineado
+	# incluidos) es lo que ocuparía: tiene que caber en el alto de la caja.
+	l.size = Vector2(caja.x - 6.0, 1.0)
+	var alto_real := l.get_minimum_size().y
 	# AVISO: esta regla es la MISMA que usa Lector.cabe() para letras que la fuente
 	# no trae (cirílico/chino de los créditos). Para esos casos la prueba no es un
 	# contraste independiente: no hay medida fiable de su altura de línea.
@@ -95,9 +97,9 @@ func _label_cabe(texto: String, caja: Vector2, tam_real: int) -> bool:
 		if c != " " and c != "\n" and not FUENTE.has_char(c.unicode_at(0)):
 			l.free()
 			return false
-	var cabe_alto := lineas * alto_linea <= caja.y - 6.0
+	var cabe_alto := alto_real <= caja.y
 	var palabra_ancha := false
-	for palabra in texto.split(" ", false):
+	for palabra in texto.replace("\n", " ").split(" ", false):
 		if FUENTE.get_string_size(palabra, HORIZONTAL_ALIGNMENT_LEFT, -1, tam_real).x > caja.x - 6.0:
 			palabra_ancha = true
 	remove_child(l)
@@ -109,7 +111,7 @@ func _probar() -> void:
 	ComicLibrary.cargar_progreso()
 	ComicLibrary.progreso_cargado.connect(func(): pass)
 
-	# ── Tipografía normal (Literata): ningún bocadillo usa el panel ──
+	# ── Tipografía normal (Literata): el texto va en Labels reales ──
 	await _fijar_fuente("literata")
 	var lector := await _abrir_lector("ep01", 1)
 	lector.salir.connect(func(): _salidas[0] += 1)
@@ -118,11 +120,10 @@ func _probar() -> void:
 	var total: int = lector.total_bocadillos()
 	_comprobar(total > 0, "la página tiene bocadillos (%d)" % total)
 	_comprobar(lector.nivel_texto() == 0, "el tamaño de texto arranca en normal")
-	_comprobar(lector.bocadillos_en_panel().is_empty(), "literata normal: ningún bocadillo usa el panel (%s)" % str(lector.bocadillos_en_panel()))
-	_comprobar(not lector.panel_visible(), "literata normal: el panel de lectura está oculto")
 	var l0: Label = lector.etiqueta(0)
 	_comprobar(l0 != null and l0.text == ComicLibrary.bocadillos("ep01", 1)[0]["texto"], "el texto va en un Label real")
 	_comprobar(l0.get_theme_font("font") == FUENTE, "el Label usa la fuente compartida del juego")
+	_comprobar(ComicLibrary.bocadillos("ep01", 1)[0].get("globo", false) and l0.get_theme_constant("outline_size") == 0, "el texto de un globo no lleva contorno")
 	_comprobar(l0.get_theme_font_size("font_size") == Tipografia.tam(16) and Tipografia.tam(16) == roundi(16 * 0.9), "literata: el Label tiene el tamaño escalado por Tipografia (%d)" % l0.get_theme_font_size("font_size"))
 
 	# Atribución
@@ -135,6 +136,8 @@ func _probar() -> void:
 	await _esperar()
 	largo = _mas_largo(lector, "ep01", 2)
 	_comprobar(lector.etiqueta(largo) != null, "literata normal, ep01/2: el bocadillo largo cabe en su globo")
+	_comprobar(lector.bocadillos_en_panel().is_empty(), "literata normal, ep01/2: ningún bocadillo usa el panel (%s)" % str(lector.bocadillos_en_panel()))
+	_comprobar(not lector.panel_visible(), "literata normal, ep01/2: el panel de lectura está oculto")
 	await _fijar_fuente("opendyslexic")
 	lector.fijar_nivel_texto(2)
 	await _esperar()
@@ -151,7 +154,7 @@ func _probar() -> void:
 	for i in lector.total_bocadillos():
 		var et: Label = lector.etiqueta(i)
 		if et != null:
-			var lineas := et.get_line_count() * et.get_line_height()
+			var lineas := et.get_minimum_size().y
 			_comprobar(lineas <= et.size.y, "ep01/2 bocadillo %d sin recortar (%d <= %d)" % [i, lineas, int(et.size.y)])
 			_comprobar(et.get_theme_font_size("font_size") == Tipografia.tam(28), "ep01/2 bocadillo %d a tamaño máximo escalado (%d)" % [i, et.get_theme_font_size("font_size")])
 
@@ -164,6 +167,7 @@ func _probar() -> void:
 
 	# ── Invariante global: nada recortado y la medida coincide con la del Label ──
 	var desacuerdos := 0
+	var fuera_de_caja := 0
 	var recortados := 0
 	var revisados := 0
 	var en_panel := 0
@@ -176,24 +180,34 @@ func _probar() -> void:
 					lector.abrir(ep["id"], p)
 					var lista := ComicLibrary.bocadillos(ep["id"], p)
 					var tam_real: int = Tipografia.tam(lector.tam_texto_diseno())
-					var tam_pagina: Vector2 = lector.tam_pagina()
 					for i in lista.size():
-						var caja := Vector2(lista[i]["ancho"] * tam_pagina.x, lista[i]["alto"] * tam_pagina.y)
 						var et: Label = lector.etiqueta(i)
 						revisados += 1
 						if et != null:
-							if et.get_line_count() * et.get_line_height() > et.size.y + 0.5:
+							if et.get_minimum_size().y > et.size.y + 0.5:
 								recortados += 1
 								print("  recortado %s %s/%d/%d nivel %d lineas=%d lh=%d size=%s texto=%s" % [fam, ep["id"], p, i, nivel, et.get_line_count(), et.get_line_height(), str(et.size), lista[i]["texto"].left(60)])
 						else:
 							en_panel += 1
-						# El Label real dice lo mismo que la medida
-						if _label_cabe(lista[i]["texto"], caja, tam_real) != (et != null):
+						# El Label real dice lo mismo que la medida: el bocadillo va en la
+						# primera caja candidata en la que cabe, y al panel si no cabe en ninguna.
+						var primera := Rect2()
+						for c in lector.cajas_bocadillo(i):
+							if _label_cabe(lista[i]["texto"], c.size, tam_real):
+								primera = c
+								break
+						if primera.has_area() != (et != null) or (et != null and not primera.is_equal_approx(lector.caja_usada(i))):
 							desacuerdos += 1
-							print("  desacuerdo %s %s/%d/%d nivel %d inline=%s caja=%s: %s" % [fam, ep["id"], p, i, nivel, str(et != null), str(caja), lista[i]["texto"].left(50)])
+							print("  desacuerdo %s %s/%d/%d nivel %d inline=%s caja=%s: %s" % [fam, ep["id"], p, i, nivel, str(et != null), str(primera), lista[i]["texto"].left(50)])
+						# Y el Label ocupa exactamente esa caja: ni más ancho (se saldría del
+						# globo por un lado) ni desplazado.
+						if et != null and not et.get_rect().is_equal_approx(lector.caja_usada(i)):
+							fuera_de_caja += 1
+							print("  fuera de caja %s %s/%d/%d nivel %d label=%s caja=%s" % [fam, ep["id"], p, i, nivel, str(et.get_rect()), str(lector.caja_usada(i))])
 	_comprobar(revisados > 1000, "revisados todos los bocadillos en 3 familias x 3 tamaños (%d, %d al panel)" % [revisados, en_panel])
 	_comprobar(recortados == 0, "ningún Label dentro del globo queda recortado (%d recortados)" % recortados)
 	_comprobar(desacuerdos == 0, "la medida y el Label real deciden igual en todos los casos (%d desacuerdos)" % desacuerdos)
+	_comprobar(fuera_de_caja == 0, "cada Label ocupa exactamente la caja elegida (%d fuera)" % fuera_de_caja)
 
 	# ── El nivel de texto se recuerda entre aperturas ──
 	lector.fijar_nivel_texto(2)
@@ -209,7 +223,7 @@ func _probar() -> void:
 	lector.abrir("ep02", 2)
 	await _esperar()
 	_comprobar(ComicLibrary.progreso("ep02")["last_page"] == 2, "abrir() guarda la página inicial como progreso")
-	var diminutos := ["FLAME", "OCÉANO", "VIOLE(N)TO"]
+	var diminutos := ["AMARILLO", "OCÉANO", "VIOLE(N)TO"]
 	var lista_ep2 := ComicLibrary.bocadillos("ep02", 2)
 	var en_panel_ep2: Array[String] = []
 	for i in lector.bocadillos_en_panel():
@@ -217,6 +231,17 @@ func _probar() -> void:
 	for t in diminutos:
 		_comprobar(en_panel_ep2.has(t), "ep02/3 «%s» (caja diminuta) se lee en el panel" % t)
 	_comprobar(lector.etiquetas_panel().size() == lector.bocadillos_en_panel().size(), "el panel tiene una entrada por bocadillo desbordado")
+
+	# ── Texto suelto sobre la ilustración (rótulo de un frasco): usa su caja
+	# ampliada y lleva contorno blanco para leerse sobre cualquier fondo ──
+	var flame := -1
+	for i in lista_ep2.size():
+		if lista_ep2[i]["texto"] == "FLAME":
+			flame = i
+	_comprobar(flame >= 0 and not lista_ep2[flame].get("globo", true), "ep02/3 «FLAME» es texto suelto (sin globo)")
+	var et_flame: Label = lector.etiqueta(flame) if flame >= 0 else null
+	_comprobar(et_flame != null and lector.caja_usada(flame).is_equal_approx(lector.cajas_bocadillo(flame)[1]), "ep02/3 «FLAME» no cabe en su caja diminuta y se pinta en la ampliada")
+	_comprobar(et_flame != null and et_flame.get_theme_constant("outline_size") > 0 and et_flame.get_theme_color("font_outline_color") == Color.WHITE, "el texto suelto lleva contorno blanco")
 
 	# ── Zoom y desplazamiento ──
 	lector.abrir("ep01", 1)

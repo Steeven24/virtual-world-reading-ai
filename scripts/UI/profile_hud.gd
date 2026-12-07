@@ -55,17 +55,19 @@ const ESCENAS_OCULTAS: Array[String] = [
 	"res://scenes/Challenges/Templates/quiz_challenge.tscn",
 ]
 
-## Alias disponibles, ordenados por lecturas completadas necesarias.
+## Alias disponibles, ordenados por los puntos necesarios: la suma de los
+## mejores puntajes de las 4 tipologías (la cifra del HUD, máximo 1200).
 ## El primero siempre está desbloqueado y es el que se usa por defecto.
+## Espejo de ALIAS en api/alias.py.
 const ALIAS: Array[Dictionary] = [
-	{"id": "intuicion", "nombre": "Intuición", "lecturas": 0},
-	{"id": "interes", "nombre": "Interés", "lecturas": 1},
-	{"id": "curiosidad", "nombre": "Curiosidad", "lecturas": 3},
-	{"id": "comprension", "nombre": "Comprensión", "lecturas": 5},
-	{"id": "perspectiva", "nombre": "Perspectiva", "lecturas": 8},
-	{"id": "perspicacia", "nombre": "Perspicacia", "lecturas": 12},
-	{"id": "sabiduria", "nombre": "Sabiduría", "lecturas": 16},
-	{"id": "conocimiento", "nombre": "Conocimiento", "lecturas": 20},
+	{"id": "intuicion", "nombre": "Intuición", "puntos": 0},
+	{"id": "interes", "nombre": "Interés", "puntos": 100},
+	{"id": "curiosidad", "nombre": "Curiosidad", "puntos": 250},
+	{"id": "comprension", "nombre": "Comprensión", "puntos": 400},
+	{"id": "perspectiva", "nombre": "Perspectiva", "puntos": 550},
+	{"id": "perspicacia", "nombre": "Perspicacia", "puntos": 700},
+	{"id": "sabiduria", "nombre": "Sabiduría", "puntos": 850},
+	{"id": "conocimiento", "nombre": "Conocimiento", "puntos": 1000},
 ]
 
 const CONFIG_PATH := "user://progress.cfg"
@@ -100,6 +102,8 @@ var perfil_cargado: bool = false
 var guardando_perfil: bool = false
 var _perfil_http: HTTPRequest
 var _alias_local: bool = false
+## Total de puntos antes de la última lectura (para detectar alias nuevos).
+var _total_previo: int = 0
 var _pendiente_perfil: bool = false
 var _vitrina_pendiente: bool = false
 var _revision_perfil: int = 0
@@ -139,6 +143,7 @@ func _ready() -> void:
 	add_child(temporizador)
 
 	GameSession.session_completed_with_data.connect(_on_lectura_completada)
+	GameSession.score_changed.connect(func(total: int) -> void: _total_previo = total)
 	get_tree().node_added.connect(_on_node_added)
 	_refrescar()
 
@@ -472,8 +477,8 @@ func _calcular_progreso() -> Dictionary:
 
 # ─── Alias ───────────────────────────────────────────────────────────────────
 
-func _lecturas_completadas() -> int:
-	return int(GameSession.score_data.get("sessions_completed", 0))
+func _puntos() -> int:
+	return int(GameSession.score_data.get("total_score", 0))
 
 
 func _alias_por_id(id: String) -> Dictionary:
@@ -484,7 +489,7 @@ func _alias_por_id(id: String) -> Dictionary:
 
 
 func _esta_desbloqueado(alias: Dictionary) -> bool:
-	return _lecturas_completadas() >= int(alias["lecturas"])
+	return _puntos() >= int(alias["puntos"])
 
 
 func _alternar_lista_alias() -> void:
@@ -518,7 +523,7 @@ func _abrir_lista_alias() -> void:
 	vbox.add_child(titulo)
 
 	var subtitulo := Label.new()
-	subtitulo.text = "Lecturas completadas: %d" % _lecturas_completadas()
+	subtitulo.text = "Puntos acumulados: %d" % _puntos()
 	subtitulo.add_theme_color_override("font_color", COLOR_TENUE)
 	subtitulo.add_theme_font_size_override("font_size", 11)
 	if _font_regular:
@@ -569,10 +574,8 @@ func _crear_opcion_alias(alias: Dictionary) -> Button:
 		opcion.add_theme_color_override("font_hover_color", COLOR_ORO)
 		opcion.pressed.connect(_elegir_alias.bind(str(alias["id"])))
 	else:
-		var faltan: int = int(alias["lecturas"]) - _lecturas_completadas()
-		opcion.text = "🔒  %s  ·  %d %s más" % [
-			alias["nombre"], faltan, "lectura" if faltan == 1 else "lecturas"
-		]
+		var faltan: int = int(alias["puntos"]) - _puntos()
+		opcion.text = "🔒  %s  ·  %d pts más" % [alias["nombre"], faltan]
 		opcion.disabled = true
 		opcion.add_theme_color_override("font_disabled_color", Color(COLOR_TENUE, 0.7))
 
@@ -595,13 +598,16 @@ func _cerrar_lista_alias() -> void:
 		_lista_alias = null
 
 
-## Al terminar una lectura se comprueba si con ella se llega a algún alias.
-## Se hace aquí y no sondeando el contador porque al iniciar sesión el
-## contador salta de 0 al valor guardado y lanzaría avisos de alias viejos.
-func _on_lectura_completada(_tipologia: String, _puntos: int, _herramientas: Dictionary) -> void:
-	var lecturas := _lecturas_completadas()
+## Al terminar una lectura se comprueba si con ella se cruza el umbral de algún
+## alias. Se hace aquí y no sondeando el total porque al iniciar sesión salta de
+## 0 al valor guardado y lanzaría avisos de alias viejos. La señal de la lectura
+## llega antes que score_changed, así que _total_previo aún tiene el de antes.
+func _on_lectura_completada(_tipologia: String, _puntos_sesion: int, _herramientas: Dictionary) -> void:
+	var antes := _total_previo
+	var ahora := _puntos()
 	for alias in ALIAS:
-		if int(alias["lecturas"]) != lecturas or lecturas == 0:
+		var umbral := int(alias["puntos"])
+		if umbral == 0 or antes >= umbral or ahora < umbral:
 			continue
 		_hay_alias_nuevo = true
 		_guardar_preferencia("nuevo", true)
