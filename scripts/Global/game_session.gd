@@ -49,7 +49,11 @@ const LEVELS: Array[String] = ["Literal", "Inferencial", "Critico"]
 const QUESTIONS_PER_LEVEL: int = 2
 
 ## Mostrar la respuesta correcta en los desafíos (solo para desarrollo).
-const DEBUG_SHOW_ANSWER: bool = false
+## La API solo la envía si el servidor tiene VW_DEBUG_ANSWERS=1, y el juego
+## exportado nunca la muestra: OS.is_debug_build() es falso en la exportación.
+const DEBUG_SHOW_ANSWER_FLAG: bool = true
+var DEBUG_SHOW_ANSWER: bool:
+	get: return DEBUG_SHOW_ANSWER_FLAG and OS.is_debug_build()
 
 ## Puntos por respuesta correcta según nivel.
 const POINTS_BY_LEVEL: Dictionary = {

@@ -102,8 +102,6 @@ var perfil_cargado: bool = false
 var guardando_perfil: bool = false
 var _perfil_http: HTTPRequest
 var _alias_local: bool = false
-## Total de puntos antes de la última lectura (para detectar alias nuevos).
-var _total_previo: int = 0
 var _pendiente_perfil: bool = false
 var _vitrina_pendiente: bool = false
 var _revision_perfil: int = 0
@@ -130,7 +128,11 @@ func _ready() -> void:
 	_perfil_http.timeout = 10.0
 	add_child(_perfil_http)
 	_perfil_http.request_completed.connect(_perfil_recibido)
-	AuthManager.progress_loaded.connect(func(_datos): _cargar_preferencias())
+	# El total se toma del progreso recibido: este manejador corre antes de que
+	# la pantalla de login lo vuelque en GameSession.
+	AuthManager.progress_loaded.connect(func(datos: Dictionary) -> void:
+		_cargar_preferencias()
+		_avisar_alias_alcanzados(int(datos.get("total_score", 0))))
 	AuthManager.logged_out.connect(_limpiar_perfil)
 	_construir_ui()
 	_panel.modulate.a = 0.0
@@ -143,7 +145,6 @@ func _ready() -> void:
 	add_child(temporizador)
 
 	GameSession.session_completed_with_data.connect(_on_lectura_completada)
-	GameSession.score_changed.connect(func(total: int) -> void: _total_previo = total)
 	get_tree().node_added.connect(_on_node_added)
 	_refrescar()
 
@@ -598,24 +599,47 @@ func _cerrar_lista_alias() -> void:
 		_lista_alias = null
 
 
-## Al terminar una lectura se comprueba si con ella se cruza el umbral de algún
-## alias. Se hace aquí y no sondeando el total porque al iniciar sesión salta de
-## 0 al valor guardado y lanzaría avisos de alias viejos. La señal de la lectura
-## llega antes que score_changed, así que _total_previo aún tiene el de antes.
+## Al terminar una lectura, la señal llega con el total ya actualizado.
 func _on_lectura_completada(_tipologia: String, _puntos_sesion: int, _herramientas: Dictionary) -> void:
-	var antes := _total_previo
-	var ahora := _puntos()
+	_avisar_alias_alcanzados(_puntos())
+
+
+## Avisa de los alias que ya se alcanzan con esos puntos y aún no se habían
+## anunciado a esta cuenta, y devuelve sus nombres. Se guarda el umbral más alto
+## anunciado: así quien ya tenía los puntos (de antes de que los alias fueran
+## por puntos, o con todas las tipologías aprobadas y sin más lecturas que
+## jugar) recibe el aviso al entrar, y nadie lo recibe dos veces. Comparar el
+## total de antes y de después de una lectura no bastaba: a ellos nunca les
+## cruzaba un umbral. Si el progreso se reinicia, el umbral baja con los puntos
+## para volver a avisar cuando se recuperen.
+func _avisar_alias_alcanzados(puntos: int) -> Array[String]:
+	var cfg := ConfigFile.new()
+	cfg.load(CONFIG_PATH)
+	var avisado := int(cfg.get_value(CONFIG_SECCION, _clave("alias_avisado"), 0))
+	var alcanzado := 0
+	var nuevos: Array[String] = []
 	for alias in ALIAS:
 		var umbral := int(alias["puntos"])
-		if umbral == 0 or antes >= umbral or ahora < umbral:
-			continue
-		_hay_alias_nuevo = true
-		_guardar_preferencia("nuevo", true)
+		if umbral > puntos:
+			break
+		alcanzado = umbral
+		if umbral > avisado:
+			nuevos.append(str(alias["nombre"]))
+	if alcanzado != avisado:
+		_guardar_preferencia("alias_avisado", alcanzado)
+	if nuevos.is_empty():
+		return nuevos
+	_hay_alias_nuevo = true
+	_guardar_preferencia("nuevo", true)
+	if nuevos.size() == 1:
+		AchievementToast.show_notice("¡Nuevo alias desbloqueado!", nuevos[0], "🏷")
+	else:
 		AchievementToast.show_notice(
-			"¡Nuevo alias desbloqueado!",
-			str(alias["nombre"]),
+			"¡%d alias nuevos desbloqueados!" % nuevos.size(),
+			"%s y %d más" % [nuevos[-1], nuevos.size() - 1],
 			"🏷"
 		)
+	return nuevos
 
 # ─── Persistencia ────────────────────────────────────────────────────────────
 

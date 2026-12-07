@@ -73,15 +73,28 @@ layout_mode = 2
 theme_override_fonts/font = ExtResource("3_bold")
 theme_override_font_sizes/font_size = 21
 
-[node name="ScaleHelp" type="Label" parent="Margin/Panel/Padding/Content"]
+[node name="ScaleHeader" type="HBoxContainer" parent="Margin/Panel/Padding/Content"]
 unique_name_in_owner = true
 layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="ScaleHelp" type="Label" parent="Margin/Panel/Padding/Content/ScaleHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 8
 theme_override_fonts/font = ExtResource("4_font")
 theme_override_font_sizes/font_size = 15
 autowrap_mode = 3
 
+[node name="ScaleEnds" type="HBoxContainer" parent="Margin/Panel/Padding/Content/ScaleHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 8
+
 [node name="Scroll" type="ScrollContainer" parent="Margin/Panel/Padding/Content"]
-custom_minimum_size = Vector2(0, 400)
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 300)
 layout_mode = 2
 size_flags_vertical = 3
 horizontal_scroll_mode = 0
@@ -90,7 +103,7 @@ horizontal_scroll_mode = 0
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 10
+theme_override_constants/separation = 4
 
 [node name="Error" type="Label" parent="Margin/Panel/Padding/Content"]
 unique_name_in_owner = true
@@ -114,9 +127,14 @@ theme_override_fonts/font = ExtResource("4_font")
 theme_override_font_sizes/font_size = 17
 text = "Responder después"
 
-[node name="Spacer" type="Control" parent="Margin/Panel/Padding/Content/Actions"]
+[node name="Answered" type="Label" parent="Margin/Panel/Padding/Content/Actions"]
+unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_fonts/font = ExtResource("4_font")
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 1
+vertical_alignment = 1
 
 [node name="Previous" type="Button" parent="Margin/Panel/Padding/Content/Actions"]
 unique_name_in_owner = true

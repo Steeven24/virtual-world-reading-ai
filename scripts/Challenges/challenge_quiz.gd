@@ -72,7 +72,10 @@ func _load_question() -> void:
 	# Debug: mostrar respuesta correcta
 	if GameSession.DEBUG_SHOW_ANSWER:
 		var correct: String = str(_current_question.get("correct_answer", ""))
-		debug_label.text = "🔑 DEBUG — Respuesta correcta: %s" % correct
+		if correct.is_empty():
+			debug_label.text = "🔑 DEBUG: el servidor no envió la respuesta (VW_DEBUG_ANSWERS=1 en Docker/.env)"
+		else:
+			debug_label.text = "🔑 DEBUG: respuesta correcta %s" % correct
 		debug_label.visible = true
 	else:
 		debug_label.visible = false

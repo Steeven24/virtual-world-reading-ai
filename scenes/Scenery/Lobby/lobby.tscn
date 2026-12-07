@@ -723,14 +723,34 @@ position = Vector2(917.3104, 467.17)
 scale = Vector2(0.17848587, 0.18047154)
 texture = ExtResource("35_8ea5g")
 
-[node name="Bookseller" type="Sprite2D" parent="." unique_id=546053152]
-position = Vector2(94.766235, 697.10675)
-scale = Vector2(0.15784052, 0.15784054)
+[node name="Bookseller3" type="Sprite2D" parent="." unique_id=2093549337]
+position = Vector2(776.1356, 519.0217)
+scale = Vector2(0.15784052, 0.13674007)
 texture = ExtResource("36_qwnhm")
 
 [node name="Bookseller2" type="Sprite2D" parent="." unique_id=1158085885]
 position = Vector2(92.84929, 347.02124)
 scale = Vector2(0.1552198, 0.15521978)
+texture = ExtResource("36_qwnhm")
+
+[node name="Bookseller" type="Sprite2D" parent="." unique_id=546053152]
+position = Vector2(94.766235, 697.10675)
+scale = Vector2(0.15784052, 0.15784054)
+texture = ExtResource("36_qwnhm")
+
+[node name="Bookseller4" type="Sprite2D" parent="." unique_id=2074387904]
+position = Vector2(775.9175, 318.54105)
+scale = Vector2(0.15784052, 0.12366554)
+texture = ExtResource("36_qwnhm")
+
+[node name="Bookseller5" type="Sprite2D" parent="." unique_id=713373790]
+position = Vector2(1055.9836, 491.50607)
+scale = Vector2(0.15784052, 0.15687282)
+texture = ExtResource("36_qwnhm")
+
+[node name="Bookseller6" type="Sprite2D" parent="." unique_id=635924577]
+position = Vector2(1760.6559, 494.19354)
+scale = Vector2(0.15784052, 0.15687282)
 texture = ExtResource("36_qwnhm")
 
 [node name="Printer3" type="Sprite2D" parent="." unique_id=1942794511]
