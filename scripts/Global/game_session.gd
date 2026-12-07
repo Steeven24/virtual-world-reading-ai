@@ -51,7 +51,7 @@ const QUESTIONS_PER_LEVEL: int = 2
 ## Mostrar la respuesta correcta en los desafíos (solo para desarrollo).
 ## La API solo la envía si el servidor tiene VW_DEBUG_ANSWERS=1, y el juego
 ## exportado nunca la muestra: OS.is_debug_build() es falso en la exportación.
-const DEBUG_SHOW_ANSWER_FLAG: bool = true
+const DEBUG_SHOW_ANSWER_FLAG: bool = false
 var DEBUG_SHOW_ANSWER: bool:
 	get: return DEBUG_SHOW_ANSWER_FLAG and OS.is_debug_build()
 
