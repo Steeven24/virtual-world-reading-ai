@@ -430,13 +430,21 @@ func _on_confirm_challenges() -> void:
 	_guardar_nota()
 	_guardar_marcas()
 
-	# Enviar notas a la API
+	# Enviar notas a la API.
+	#
+	# La página va al PRINCIPIO DEL TEXTO, no en note_type. Esa columna
+	# tiene un CHECK en la base que solo admite 'free_text', 'annotation'
+	# y 'margin_note'; al mandarle "Pág. 3" el INSERT se rechazaba y la
+	# API respondía 500, así que ninguna nota llegaba a guardarse.
 	if AuthManager.is_authenticated and _current_reading_id > 0:
-		for page_index in notas_por_pagina.keys():
+		var paginas := notas_por_pagina.keys()
+		paginas.sort()
+		for page_index in paginas:
 			var content: String = notas_por_pagina[page_index]
 			if not content.strip_edges().is_empty():
-				var page_label = "Pág. %d" % (page_index + 1)
-				AuthManager.save_note(_current_reading_id, content, -1, page_label)
+				var texto := "Pág. %d — %s" % [page_index + 1, content.strip_edges()]
+				AuthManager.save_note(_current_reading_id, texto)
+		_enviar_marcas_a_la_api()
 
 	# Reportar uso de herramientas a GameSession
 	GameSession.tools_used = {
@@ -1078,6 +1086,64 @@ func _clave_marcas() -> String:
 	if ruta_texto.is_empty():
 		return ""
 	return "u%d_f%d" % [AuthManager.get_user_id(), abs(ruta_texto.hash())]
+
+
+## Manda al dashboard lo que el alumno resaltó y subrayó, no solo que usó
+## la herramienta.
+##
+## Se guarda como nota, aprovechando los tipos que la base ya admite:
+## 'annotation' para lo resaltado y 'margin_note' para lo subrayado. Un
+## mismo fragmento puede ser las dos cosas, y entonces se manda en las dos.
+##
+## Se agrupa por página: una nota con todos los fragmentos de esa página,
+## en vez de una por fragmento, que llenaría el panel del docente.
+func _enviar_marcas_a_la_api() -> void:
+	if not AuthManager.is_authenticated or _current_reading_id <= 0:
+		return
+
+	# [pagina, inicio, fin, banderas] con 1=resaltado y 2=subrayado.
+	var tramos: Array = _serializar_estilos()
+	if tramos.is_empty():
+		return
+
+	# { pagina: { "resaltado": [...], "subrayado": [...] } }
+	var por_pagina: Dictionary = {}
+	for tramo in tramos:
+		if not (tramo is Array) or tramo.size() < 4:
+			continue
+		var pagina := int(tramo[0])
+		if pagina < 0 or pagina >= paginas.size():
+			continue
+		var inicio := int(tramo[1])
+		var fin := int(tramo[2])
+		var fragmento: String = paginas[pagina].substr(inicio, fin - inicio).strip_edges()
+		# Los trozos de una o dos letras suelen ser un arrastre del ratón
+		# sin intención, no aportan nada al docente.
+		if fragmento.length() < 3:
+			continue
+		if not por_pagina.has(pagina):
+			por_pagina[pagina] = {"resaltado": [], "subrayado": []}
+		var banderas := int(tramo[3])
+		if banderas & 1:
+			por_pagina[pagina]["resaltado"].append(fragmento)
+		if banderas & 2:
+			por_pagina[pagina]["subrayado"].append(fragmento)
+
+	var ordenadas: Array = por_pagina.keys()
+	ordenadas.sort()
+	for pagina in ordenadas:
+		for clase in ["resaltado", "subrayado"]:
+			var trozos: Array = por_pagina[pagina][clase]
+			if trozos.is_empty():
+				continue
+			var etiqueta := "Resaltado" if clase == "resaltado" else "Subrayado"
+			var tipo := "annotation" if clase == "resaltado" else "margin_note"
+			var texto := "%s · Pág. %d — %s" % [
+				etiqueta, pagina + 1, " / ".join(trozos)]
+			# La columna aguanta 10000 caracteres; se recorta por si acaso.
+			if texto.length() > 9900:
+				texto = texto.substr(0, 9900) + "…"
+			AuthManager.save_note(_current_reading_id, texto, -1, tipo)
 
 
 ## Guarda resaltados, subrayados y notas en disco. Se llama al cerrar el libro

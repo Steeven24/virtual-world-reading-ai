@@ -37,6 +37,14 @@ var _current_question: Dictionary = {}
 var _answered: bool = false
 var _was_correct: bool = false
 var _font: Font = null
+## Pregunta cuya retroalimentación se está esperando, para descartar una
+## respuesta que llegue tarde cuando el alumno ya avanzó.
+var _esperando_feedback_id: int = -1
+## Justificación fija de la pregunta. Se guarda para poder mostrarla si la
+## IA no responde.
+var _justificacion_fija: String = ""
+## Animación de los puntos suspensivos mientras se espera a la IA.
+var _tween_cargando: Tween = null
 
 # ─── Ciclo de vida ───────────────────────────────────────────────────────────
 
@@ -50,6 +58,11 @@ func _ready() -> void:
 	continue_button.visible = false
 
 	continue_button.pressed.connect(_on_continue_pressed)
+
+	# La corrección la escribe la IA de LecturaIA. Llega después, así que
+	# el panel se pinta antes con la justificación fija de la pregunta.
+	NpcChatAPI.feedback_received.connect(_on_feedback_received)
+	NpcChatAPI.feedback_failed.connect(_on_feedback_failed)
 
 	_load_question()
 
@@ -193,9 +206,14 @@ func _on_option_pressed(letter: String) -> void:
 	# Colorear los botones
 	_highlight_answers(letter, correct_letter)
 
-	# Mostrar feedback
+	# La corrección la escribe la IA y tarda unos segundos. Mientras tanto
+	# se avisa de que está cargando, en vez de enseñar el texto fijo y
+	# cambiarlo de golpe cuando llega, que resultaba brusco y se cortaba a
+	# media lectura. El texto fijo queda de reserva por si la IA falla.
 	var penalty: int = result.get("penalty", 0)
+	_justificacion_fija = justification
 	_show_feedback(_was_correct, justification, points, penalty)
+	_pedir_feedback_ia(letter)
 
 
 func _highlight_answers(selected: String, correct: String) -> void:
@@ -269,6 +287,65 @@ func _show_feedback(correct: bool, justification: String, points: int = 0, penal
 	DialogFocus.enfocar(continue_button)
 
 
+# ─── Retroalimentación de la IA ──────────────────────────────────────────────
+
+## Pide la corrección a LecturaIA para la opción que acaba de elegir el alumno.
+func _pedir_feedback_ia(letter: String) -> void:
+	var question_id: int = int(_current_question.get("id", 0))
+	var reading_id: int = int(GameSession.current_reading.get("id", 0))
+	if question_id <= 0 or reading_id <= 0:
+		# Sin datos para pedirla: se queda la justificación de siempre.
+		return
+	_esperando_feedback_id = question_id
+	_mostrar_cargando()
+	NpcChatAPI.request_feedback(reading_id, question_id, letter)
+
+
+## Puntos suspensivos animados mientras la IA redacta la corrección.
+func _mostrar_cargando() -> void:
+	if not is_instance_valid(justification_label):
+		return
+	_detener_cargando()
+	justification_label.text = "[color=#b9c2d0][i]Cargando[/i][/color]"
+	_tween_cargando = create_tween().set_loops()
+	for puntos in ["", ".", "..", "..."]:
+		_tween_cargando.tween_callback(
+			func() -> void:
+				if is_instance_valid(justification_label):
+					justification_label.text = (
+						"[color=#b9c2d0][i]Cargando%s[/i][/color]" % puntos)
+		)
+		_tween_cargando.tween_interval(0.35)
+
+
+func _detener_cargando() -> void:
+	if _tween_cargando != null and _tween_cargando.is_valid():
+		_tween_cargando.kill()
+	_tween_cargando = null
+
+
+func _on_feedback_received(question_id: int, texto: String) -> void:
+	# Puede llegar cuando el alumno ya pasó a la siguiente pregunta.
+	if question_id != _esperando_feedback_id or not is_instance_valid(justification_label):
+		return
+	_esperando_feedback_id = -1
+	_detener_cargando()
+	# El texto viene de un modelo: un «[» suelto se leería como etiqueta BBCode.
+	justification_label.text = "[color=white]%s[/color]" % texto.replace("[", "[lb]")
+
+
+func _on_feedback_failed(question_id: int, error: String) -> void:
+	if question_id != _esperando_feedback_id:
+		return
+	_esperando_feedback_id = -1
+	_detener_cargando()
+	# Sin ruido para el alumno: cae a la justificación de siempre, que es
+	# mejor que dejarlo mirando un "Cargando" que no termina.
+	if is_instance_valid(justification_label):
+		justification_label.text = "[color=white]%s[/color]" % _justificacion_fija
+	push_warning("[ChallengeQuiz] Sin retroalimentación de la IA: %s" % error)
+
+
 func _show_error(message: String) -> void:
 	question_label.text = "[color=red][center]%s[/center][/color]" % message
 	for child in options_container.get_children():
@@ -278,6 +355,10 @@ func _show_error(message: String) -> void:
 # ─── Navegación ──────────────────────────────────────────────────────────────
 
 func _on_continue_pressed() -> void:
+	# Si se avanza antes de que llegue la IA, la animación no debe seguir
+	# viva en la siguiente pregunta.
+	_detener_cargando()
+	_esperando_feedback_id = -1
 	var next_scene: String = GameSession.advance_to_next()
 	if next_scene.is_empty():
 		# Fallback al lobby

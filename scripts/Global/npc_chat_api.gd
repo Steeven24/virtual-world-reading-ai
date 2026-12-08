@@ -33,6 +33,14 @@ signal history_load_failed(error: String)
 ## Emitida cuando el historial local se vacía (cambio de lectura, logout, reset).
 signal history_cleared()
 
+## Emitida cuando LecturaIA devuelve la retroalimentación de una respuesta.
+## `question_id` permite ignorarla si el alumno ya pasó a otra pregunta.
+signal feedback_received(question_id: int, texto: String)
+
+## Emitida si la retroalimentación no se pudo obtener. Quien la pidió debe
+## quedarse con la justificación fija de la pregunta.
+signal feedback_failed(question_id: int, error: String)
+
 # ─── Estado interno ──────────────────────────────────────────────────────────
 
 ## Identificador estable del alumno, derivado del usuario autenticado.
@@ -68,6 +76,11 @@ var _history_reading_id: int = -1
 
 var _http: HTTPRequest
 var _history_http: HTTPRequest
+## Petición propia: la retroalimentación se pide justo cuando el alumno
+## responde, y no debe chocar con una consulta al tutor en curso.
+var _feedback_http: HTTPRequest
+## Pregunta cuya retroalimentación se está esperando (-1 = ninguna).
+var _feedback_question_id: int = -1
 var _is_requesting: bool = false
 ## Pregunta de la petición en curso, para guardarla junto a su respuesta. Se
 ## copia aparte: el historial puede vaciarse mientras se espera al tutor.
@@ -94,6 +107,11 @@ func _ready() -> void:
 	_history_http.timeout = ApiConfig.TIMEOUT_SECONDS
 	add_child(_history_http)
 	_history_http.request_completed.connect(_on_history_completed)
+
+	_feedback_http = HTTPRequest.new()
+	_feedback_http.timeout = ApiConfig.NPC_CHAT_TIMEOUT
+	add_child(_feedback_http)
+	_feedback_http.request_completed.connect(_on_feedback_completed)
 
 
 # ─── API Pública ─────────────────────────────────────────────────────────────
@@ -416,6 +434,74 @@ func _add_to_history(role: String, content: String) -> void:
 	# Recortar si excede el máximo
 	while chat_history.size() > MAX_LOCAL_HISTORY:
 		chat_history.remove_at(0)
+
+
+# ─── Retroalimentación de respuestas ─────────────────────────────────────────
+
+## Pide a LecturaIA la corrección de una respuesta del quiz.
+##
+## El backend saca el enunciado, las opciones y la letra correcta del
+## catálogo, así que el juego no puede declararse acertado por su cuenta: solo
+## dice quién responde, a qué y con qué opción. Va con el token del alumno,
+## como el chat del tutor (la versión de LecturaIA con S06 lo exige).
+##
+## Si falla, emite `feedback_failed` y quien llamó se queda con la
+## justificación fija de la pregunta. El alumno nunca ve un panel vacío.
+func request_feedback(reading_id: int, question_id: int, selected_answer: String) -> void:
+	if reading_id <= 0 or question_id <= 0 or selected_answer.strip_edges().is_empty() 			or student_identifier.is_empty():
+		feedback_failed.emit(question_id, "Datos insuficientes para pedir la retroalimentación.")
+		return
+
+	# Una pregunta a la vez: si quedaba una anterior en vuelo, se descarta.
+	if _feedback_question_id != -1:
+		_feedback_http.cancel_request()
+
+	_feedback_question_id = question_id
+
+	var body := {
+		"student_identifier": student_identifier,
+		"reading_id": reading_id,
+		"question_id": question_id,
+		"selected_answer": selected_answer,
+	}
+	var url := "%s/npc/feedback" % ApiConfig.NPC_CHAT_BASE_URL
+	var headers: PackedStringArray = ["Content-Type: application/json", "Authorization: Bearer %s" % AuthManager.auth_token]
+
+	var err := _feedback_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(body))
+	if err != OK:
+		_feedback_question_id = -1
+		feedback_failed.emit(question_id, "No se pudo enviar la petición (%d)" % err)
+
+
+func _on_feedback_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	var question_id := _feedback_question_id
+	_feedback_question_id = -1
+
+	if result != HTTPRequest.RESULT_SUCCESS:
+		feedback_failed.emit(question_id, _result_to_string(result))
+		return
+
+	if response_code < 200 or response_code >= 300:
+		feedback_failed.emit(question_id, "El servidor respondió %d" % response_code)
+		return
+
+	var datos: Variant = JSON.parse_string(body.get_string_from_utf8())
+	if typeof(datos) != TYPE_DICTIONARY:
+		feedback_failed.emit(question_id, "Respuesta ilegible del servidor.")
+		return
+
+	# El backend repite el texto bajo varias claves por compatibilidad.
+	var texto := ""
+	for clave in ["feedback", "justification", "text", "message"]:
+		if datos.has(clave) and str(datos[clave]).strip_edges() != "":
+			texto = str(datos[clave])
+			break
+
+	if texto.is_empty():
+		feedback_failed.emit(question_id, "El servidor no devolvió texto.")
+		return
+
+	feedback_received.emit(question_id, texto)
 
 
 ## Traduce códigos de resultado HTTP a mensajes legibles.
