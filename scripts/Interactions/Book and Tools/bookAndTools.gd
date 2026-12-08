@@ -263,6 +263,11 @@ func _preload_from_api() -> void:
 			GameSession.current_reading = {}
 	_is_loading = true
 	_set_loading_state()
+	# Reintento desde resultados: GameSession ya pidió la lectura nueva y el
+	# libro la recibe por full_reading_loaded. Pedirla otra vez duplicaría la
+	# petición.
+	if GameSession.is_active and GameSession.esperando_lectura:
+		return
 	# La lectura siguiente la elige la API (sin repetir y nunca sin intentos).
 	ReadingAPI.get_next_reading_full(typology_filter)
 
@@ -329,6 +334,14 @@ func _show_error_state(message: String) -> void:
 func _preparar_contenido(texto_completo: String) -> void:
 	paginas = _fragmentar_texto(texto_completo, CARACTERES_POR_PAGINA)
 	_inicializar_estilos()
+	# Cada lectura empieza sin notas ni herramientas usadas: si el libro ya
+	# tenía otra cargada, sus notas pasaban a esta (y se guardaban y enviaban
+	# al dashboard con el id equivocado). _restaurar_marcas trae las suyas.
+	notas_por_pagina.clear()
+	text_notas.text = ""
+	_used_highlight = false
+	_used_underline = false
+	_used_notes = false
 	_contenido_listo = true
 	_restaurar_marcas()
 	pagina_actual = PAGINA_PORTADA

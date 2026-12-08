@@ -345,8 +345,14 @@ func end_reading() -> void:
 	guardar_progreso()
 
 
+## true mientras se espera la lectura pedida por GameSession. El libro la mira
+## para no reutilizar una lectura vieja ni pedir otra encima.
+var esperando_lectura: bool = false
+
+
 ## Pide a la API la lectura siguiente (sin repetir y nunca sin intentos).
 func _pedir_lectura(typology: String) -> void:
+	esperando_lectura = true
 	ReadingAPI.get_next_reading_full(typology)
 
 
@@ -547,7 +553,11 @@ func retry_with_new_reading() -> void:
 	_current_session_score = 0
 	_level_errors = 0
 	is_active = true
-	
+	# La lectura anterior no debe seguir a la vista mientras llega la nueva:
+	# el libro del escenario la reutilizaba y arrastraba sus notas a la nueva.
+	current_reading = {}
+	level_questions.clear()
+
 	# Inicializar tiempos
 	session_start_time = Time.get_ticks_msec() / 1000.0
 	reading_start_time = session_start_time
@@ -987,6 +997,7 @@ func _disconnect_api() -> void:
 
 func _on_full_reading_loaded(data: Dictionary) -> void:
 	_disconnect_api()
+	esperando_lectura = false
 	current_reading = data
 
 	# Validar que la lectura tiene preguntas
@@ -1004,6 +1015,7 @@ func _on_request_failed(endpoint: String, error: String) -> void:
 	if not is_active:
 		return
 	_disconnect_api()
+	esperando_lectura = false
 	if error.contains("403"):
 		session_failed.emit("No te quedan intentos en esta tipología.")
 		return
